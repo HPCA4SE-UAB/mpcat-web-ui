@@ -37,11 +37,11 @@ const assemblyLanguage = StreamLanguage.define({
     if (stream.match(/-?\d+/)) return 'number'
     if (stream.match(/[A-Za-z_][A-Za-z0-9_]*/)) {
       const word = stream.current().toUpperCase()
-      if (['LOAD', 'STORE', 'ADD', 'SUB', 'HALT'].includes(word)) return 'keyword'
+      if (word === 'HALT') return 'keyword'
       if (/^R[0-7]$/.test(word)) return 'variableName'
-      return null
+      return 'propertyName'
     }
-    if (stream.match(/[,:]/)) return 'operator'
+    if (stream.match(/[=+\-]/)) return 'operator'
     stream.next()
     return null
   },
@@ -50,6 +50,7 @@ const assemblyLanguage = StreamLanguage.define({
 const assemblyHighlightStyle = HighlightStyle.define([
   { tag: tags.keyword, color: '#61dfbd', fontWeight: '700' },
   { tag: tags.variableName, color: '#a8c8ff' },
+  { tag: tags.propertyName, color: '#d3a6ff' },
   { tag: tags.number, color: '#f0d58b' },
   { tag: tags.comment, color: '#7f91a7', fontStyle: 'italic' },
   { tag: tags.operator, color: '#91a5bd' },
@@ -130,6 +131,7 @@ onMounted(() => {
             backgroundColor: 'rgba(255, 104, 119, 0.13)',
             borderLeft: '2px solid #ff6877',
           },
+          '.cm-propertyName': { color: '#d3a6ff' },
           '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)' },
         }),
       ],

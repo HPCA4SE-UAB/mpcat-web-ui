@@ -21,17 +21,18 @@ La configuracion se edita con controles visuales: añade o quita procesadores y 
 
 El programa se edita en la pestaña del procesador correspondiente. El editor muestra numeros de linea, resalta las instrucciones y marca la proxima instruccion que se ejecutara. Los errores de programa se muestran en la linea afectada. Si se modifica el programa o la configuracion durante una simulacion, hay que aplicar y reiniciar antes de continuar.
 
-Las direcciones de memoria son nombres y se inicializan en el panel de configuracion. Los valores iniciales introducidos en la interfaz deben ser enteros seguros de JavaScript; durante la ejecucion, el nucleo Python admite enteros de precision arbitraria. Los procesadores tienen ocho registros privados (`R0`-`R7`), inicializados a cero. Las instrucciones no distinguen mayusculas de minusculas; `;` inicia un comentario hasta el fin de linea.
+Las direcciones de memoria son nombres y se inicializan en el panel de configuracion. Los valores iniciales introducidos en la interfaz deben ser enteros seguros de JavaScript; durante la ejecucion, el nucleo Python admite enteros de precision arbitraria. Cada procesador tiene ocho registros privados (`R0`-`R7`), inicializados a cero. Los nombres `R0`-`R7` estan reservados y no pueden usarse como direcciones. Las instrucciones no distinguen mayusculas de minusculas; `;` inicia un comentario hasta el fin de linea.
 
-| Instruccion | Forma | Efecto |
-| --- | --- | --- |
-| `LOAD` | `LOAD registro, direccion` | Copia una celda compartida al registro. |
-| `STORE` | `STORE direccion, registro` | Copia un registro a una celda compartida. |
-| `ADD` | `ADD destino, operando1, operando2` | Suma dos registros o enteros y guarda el resultado. |
-| `SUB` | `SUB destino, operando1, operando2` | Resta el segundo operando al primero. |
-| `HALT` | `HALT` | Finaliza el programa; debe ser la ultima instruccion. |
+| Forma | Efecto |
+| --- | --- |
+| `R0 = counter` | Lee una celda de memoria compartida y copia su valor a un registro. |
+| `counter = R0` | Escribe el valor de un registro en una celda de memoria compartida. |
+| `R0 = R1 + 3` | Suma registros y/o enteros y guarda el resultado en el registro destino. |
+| `R0 = R0 - 1` | Resta el segundo operando (registro o entero) del primero. |
+| `R0 = 5` | Asigna un entero directamente a un registro. |
+| `HALT` | Finaliza el programa; debe ser la ultima instruccion. |
 
-Cada programa debe terminar con `HALT`. Las direcciones deben existir en la memoria inicial. Los valores son enteros de precision arbitraria de Python.
+Cada programa debe terminar con `HALT`. Las direcciones deben existir en la memoria inicial. Cada linea de asignacion ejecuta una sola operacion; una asignacion a memoria debe tener un registro como origen.
 
 ## Modelo y limitaciones
 

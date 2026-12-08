@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ProgramEditor from './components/ProgramEditor.vue'
 
-const exampleProgram = 'LOAD R0, counter\nADD R0, R0, 1\nSTORE counter, R0\nHALT'
+const exampleProgram = 'R0 = counter\nR0 = R0 + 1\ncounter = R0\nHALT'
 const memoryRows = ref([{ id: 0, address: 'counter', value: 0 }])
-const processorPrograms = ref([exampleProgram, 'LOAD R0, counter\nADD R0, R0, 2\nSTORE counter, R0\nHALT'])
+const processorPrograms = ref([exampleProgram, 'R0 = counter\nR0 = R0 + 2\ncounter = R0\nHALT'])
 const selectedProcessorIndex = ref(0)
 const nextMemoryId = ref(1)
+const helpDialog = ref(null)
 const state = ref(null)
 const status = ref('Cargando Pyodide…')
 const validationError = ref(null)
@@ -150,6 +151,14 @@ function removeProcessor() {
   )
 }
 
+function openHelp() {
+  helpDialog.value?.showModal()
+}
+
+function closeHelp() {
+  helpDialog.value?.close()
+}
+
 watch(
   [memoryRows, processorPrograms],
   () => {
@@ -282,12 +291,57 @@ onBeforeUnmount(() => worker.value?.terminate())
           <div class="editor-heading">
             <div>
               <p class="eyebrow">Programa</p>
-              <h2>Ensamblador de alto nivel</h2>
+              <h2>Programa</h2>
             </div>
-            <span v-if="selectedProcessor" class="processor-state" :class="{ halted: selectedProcessor.halted }">
+            <div class="editor-actions">
+              <button class="help-button" type="button" @click="openHelp">
+                <span aria-hidden="true">?</span> Ayuda
+              </button>
+              <span v-if="selectedProcessor" class="processor-state" :class="{ halted: selectedProcessor.halted }">
                 {{ selectedProcessor.halted ? 'Finalizado' : `PC ${selectedProcessor.pc} · línea ${selectedProcessor.nextLine}` }}
-            </span>
+              </span>
+            </div>
           </div>
+
+          <dialog ref="helpDialog" class="help-dialog" aria-labelledby="help-title" @click.self="closeHelp">
+            <div class="help-dialog-heading">
+              <div>
+                <p class="eyebrow">Referencia rápida</p>
+                <h2 id="help-title">Instrucciones del programa</h2>
+              </div>
+              <button class="dialog-close" type="button" aria-label="Cerrar ayuda" @click="closeHelp">×</button>
+            </div>
+            <p class="help-intro">
+              Cada línea es una asignación o una instrucción <code>HALT</code>.
+              Los registros son privados de cada procesador; las celdas con nombre son memoria compartida.
+            </p>
+            <div class="help-examples">
+              <div class="help-example">
+                <code>R0 = counter</code>
+                <p>Lee la celda <code>counter</code> de la memoria compartida y copia su valor a <code>R0</code>.</p>
+              </div>
+              <div class="help-example">
+                <code>counter = R0</code>
+                <p>Escribe el valor de <code>R0</code> en la celda compartida <code>counter</code>.</p>
+              </div>
+              <div class="help-example">
+                <code>R0 = R1 + 3</code>
+                <p>Suma registros y/o enteros. También puedes restar, por ejemplo <code>R0 = R0 - 1</code>.</p>
+              </div>
+              <div class="help-example">
+                <code>R0 = 5</code>
+                <p>Guarda un entero directamente en un registro.</p>
+              </div>
+              <div class="help-example">
+                <code>HALT</code>
+                <p>Finaliza este programa. Debe ser la última instrucción.</p>
+              </div>
+            </div>
+            <p class="help-footnote">
+              Hay 8 registros por procesador (<code>R0</code>–<code>R7</code>). Las direcciones de memoria
+              deben existir en la configuración. Se permiten líneas vacías y comentarios que comienzan con <code>;</code>.
+            </p>
+          </dialog>
 
           <div class="processor-tabs" role="tablist" aria-label="Programa del procesador">
             <button
@@ -311,9 +365,9 @@ onBeforeUnmount(() => worker.value?.terminate())
 
           <div class="editor-footer">
             <div class="instruction-help">
-              <span><code>LOAD</code> / <code>STORE</code></span>
-              <span><code>ADD</code> / <code>SUB</code></span>
-              <span><code>HALT</code></span>
+              <span><code>R0 = counter</code></span>
+              <span><code>R0 = R0 + 1</code></span>
+              <span><code>counter = R0</code></span>
             </div>
             <button
               class="step-button"

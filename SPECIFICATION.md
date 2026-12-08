@@ -17,11 +17,8 @@ El proyecto sera independiente de RVCAT. Se toma como referencia su arquitectura
 - Configuracion de varios procesadores, cada uno con su propio programa.
 - Memoria compartida inicializada con celdas y valores.
 - Registros privados por procesador.
-- Lenguaje de instrucciones de alto nivel, con una primera seleccion de operaciones:
-  - `LOAD`: leer una celda de memoria compartida en un registro.
-  - `STORE`: escribir en memoria compartida el valor de un registro.
-  - Operaciones aritmeticas basicas entre registros.
-  - `HALT`: finalizar el programa de un procesador.
+- Lenguaje de alto nivel basado en asignaciones: `R0 = counter` lee memoria, `counter = R0` escribe memoria y `R0 = R0 + 1` calcula. `HALT` finaliza el programa.
+- Boton de ayuda en el editor con la sintaxis disponible y ejemplos.
 - Avance manual: el usuario elige un procesador y ejecuta su siguiente instruccion. Los procesadores detenidos o finalizados no avanzan.
 - Vista del estado actual: instruccion y contador de programa de cada procesador, registros y memoria compartida.
 - Validacion previa de programas y configuracion, con errores comprensibles para el alumnado.
@@ -77,7 +74,7 @@ Cada capa debe poder probarse sin exigir las posteriores; por ejemplo, la primer
 
 ## Convenciones fijadas para el primer prototipo
 
-- `LOAD registro, direccion`; `STORE direccion, registro`; `ADD` y `SUB` con destino y dos operandos (cada operando puede ser un registro o un entero); `HALT`.
+- `registro = direccion` para leer memoria compartida; `direccion = registro` para escribir; `registro = operando (+|-) operando` para aritmetica, y `registro = entero` para asignacion inmediata. `HALT` termina el programa.
 - Ocho registros enteros privados por procesador (`R0`-`R7`), inicializados a cero; valores de precision arbitraria.
 - Direcciones de memoria con nombre, inicializadas en la configuracion; no se aceptan lecturas o escrituras a direcciones desconocidas.
 - Cada programa debe terminar en `HALT`; no se admiten instrucciones despues de este. No se incluyen etiquetas, saltos ni comentarios inline salvo `;`.

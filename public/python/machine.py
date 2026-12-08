@@ -11,7 +11,8 @@ REGISTER_COUNT = 8
 MAX_PROCESSORS = 32
 NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INTEGER_PATTERN = re.compile(r"^-?\d+$")
-REGISTER_PATTERN = re.compile(r"^R([0-7])$", re.IGNORECASE)
+REGISTER_PATTERN = re.compile(r"^R(\d+)$", re.IGNORECASE)
+ARITHMETIC_PATTERN = re.compile(r"^(.+?)\s*([+-])\s*(.+)$")
 
 
 @dataclass(frozen=True)
@@ -37,57 +38,90 @@ def parse_program(source, memory_addresses, processor_name):
                 f"{processor_name}, linea {line_number}: no puede haber instrucciones despues de HALT."
             )
 
-        parts = line.split(None, 1)
-        operation = parts[0].upper()
-        operands = [item.strip() for item in parts[1].split(",")] if len(parts) == 2 else []
-
-        if operation == "HALT":
-            if operands:
-                raise MachineError(f"{processor_name}, linea {line_number}: HALT no acepta operandos.")
+        if line.upper() == "HALT":
+            instruction = Instruction("HALT", (), line_number, line)
             halted = True
-        elif operation == "LOAD":
-            if len(operands) != 2:
-                raise MachineError(f"{processor_name}, linea {line_number}: usa LOAD registro, direccion.")
-            operands[0] = _register(operands[0], processor_name, line_number)
-            _address(operands[1], memory_addresses, processor_name, line_number)
-        elif operation == "STORE":
-            if len(operands) != 2:
-                raise MachineError(f"{processor_name}, linea {line_number}: usa STORE direccion, registro.")
-            _address(operands[0], memory_addresses, processor_name, line_number)
-            operands[1] = _register(operands[1], processor_name, line_number)
-        elif operation in ("ADD", "SUB"):
-            if len(operands) != 3:
-                raise MachineError(
-                    f"{processor_name}, linea {line_number}: usa {operation} destino, operando1, operando2."
-                )
-            operands[0] = _register(operands[0], processor_name, line_number)
-            operands[1] = _value_operand(operands[1], processor_name, line_number)
-            operands[2] = _value_operand(operands[2], processor_name, line_number)
         else:
-            raise MachineError(
-                f"{processor_name}, linea {line_number}: instruccion desconocida '{parts[0]}'."
+            instruction = _parse_assignment(
+                line, memory_addresses, processor_name, line_number
             )
 
-        instructions.append(Instruction(operation, tuple(operands), line_number, line))
+        instructions.append(instruction)
 
     if not halted:
         raise MachineError(f"{processor_name}: el programa debe terminar con HALT.")
     return instructions
 
 
+def _parse_assignment(line, memory_addresses, processor_name, line_number):
+    if line.count("=") != 1:
+        raise MachineError(
+            f"{processor_name}, linea {line_number}: sintaxis de asignacion: usa registro = expresion, "
+            "direccion = registro o HALT."
+        )
+
+    destination, expression = (part.strip() for part in line.split("=", 1))
+    if not destination or not expression:
+        raise MachineError(
+            f"{processor_name}, linea {line_number}: falta el destino o la expresion de asignacion."
+        )
+
+    if REGISTER_PATTERN.fullmatch(destination):
+        destination = _register(destination, processor_name, line_number)
+        arithmetic = ARITHMETIC_PATTERN.fullmatch(expression)
+        if arithmetic:
+            left = _value_operand(arithmetic.group(1).strip(), processor_name, line_number)
+            right = _value_operand(arithmetic.group(3).strip(), processor_name, line_number)
+            operation = "ADD" if arithmetic.group(2) == "+" else "SUB"
+            return Instruction(
+                operation,
+                (destination, left, right),
+                line_number,
+                line,
+            )
+
+        if INTEGER_PATTERN.fullmatch(expression):
+            return Instruction(
+                "ASSIGN", (destination, int(expression)), line_number, line
+            )
+        if REGISTER_PATTERN.fullmatch(expression):
+            source = _register(expression, processor_name, line_number)
+            return Instruction(
+                "ASSIGN", (destination, source), line_number, line
+            )
+        if NAME_PATTERN.fullmatch(expression):
+            _address(expression, memory_addresses, processor_name, line_number)
+            return Instruction(
+                "LOAD", (destination, expression), line_number, line
+            )
+        raise MachineError(
+            f"{processor_name}, linea {line_number}: expresion no valida '{expression}'."
+        )
+
+    _address(destination, memory_addresses, processor_name, line_number)
+    source = _register(expression, processor_name, line_number)
+    return Instruction("STORE", (destination, source), line_number, line)
+
+
 def _register(value, processor_name, line_number):
     match = REGISTER_PATTERN.fullmatch(value)
-    if not match:
+    if not match or int(match.group(1)) >= REGISTER_COUNT:
         raise MachineError(
             f"{processor_name}, linea {line_number}: registro invalido '{value}'; usa R0-R7."
         )
-    return f"R{match.group(1)}"
+    return f"R{int(match.group(1))}"
 
 
 def _address(value, memory_addresses, processor_name, line_number):
     if not NAME_PATTERN.fullmatch(value):
         raise MachineError(
             f"{processor_name}, linea {line_number}: direccion invalida '{value}'."
+        )
+    register_match = REGISTER_PATTERN.fullmatch(value)
+    if register_match:
+        raise MachineError(
+            f"{processor_name}, linea {line_number}: '{value}' tiene formato de registro; "
+            "usa otro nombre para la direccion de memoria."
         )
     if value not in memory_addresses:
         raise MachineError(
@@ -98,7 +132,12 @@ def _address(value, memory_addresses, processor_name, line_number):
 def _value_operand(value, processor_name, line_number):
     if INTEGER_PATTERN.fullmatch(value):
         return int(value)
-    return _register(value, processor_name, line_number)
+    if REGISTER_PATTERN.fullmatch(value):
+        return _register(value, processor_name, line_number)
+    raise MachineError(
+        f"{processor_name}, linea {line_number}: operando aritmetico invalido '{value}'; "
+        "usa un registro o un entero."
+    )
 
 
 class Machine:
@@ -112,6 +151,10 @@ class Machine:
         for address, value in memory.items():
             if not isinstance(address, str) or not NAME_PATTERN.fullmatch(address):
                 raise MachineError(f"Direccion de memoria invalida: '{address}'.")
+            if REGISTER_PATTERN.fullmatch(address):
+                raise MachineError(
+                    f"'{address}' tiene formato de registro reservado; usa otro nombre para la memoria."
+                )
             if isinstance(value, bool) or not isinstance(value, int):
                 raise MachineError(f"El valor inicial de '{address}' debe ser un entero.")
             validated_memory[address] = value
@@ -182,6 +225,9 @@ class Machine:
             destination, left, right = operands
             value = self._read_operand(left, registers) - self._read_operand(right, registers)
             registers[int(destination[1:])] = value
+        elif operation == "ASSIGN":
+            destination, source = operands
+            registers[int(destination[1:])] = self._read_operand(source, registers)
         elif operation == "HALT":
             processor["halted"] = True
 
