@@ -56,6 +56,15 @@ class MachineTests(unittest.TestCase):
         with self.assertRaisesRegex(MachineError, "despues de HALT"):
             Machine({"value": 0}, [{"name": "P0", "program": "HALT\nLOAD R0, value"}])
 
+    def test_snapshot_reports_source_line_after_blank_and_comment_lines(self):
+        machine = Machine(
+            {"value": 0},
+            [{"name": "P0", "program": "; comment\n\nADD R0, R0, 1\nHALT"}],
+        )
+        self.assertEqual(machine.snapshot()["processors"][0]["nextLine"], 3)
+        machine.step(0)
+        self.assertEqual(machine.snapshot()["processors"][0]["nextLine"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

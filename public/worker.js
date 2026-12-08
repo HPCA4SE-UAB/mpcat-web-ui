@@ -17,6 +17,19 @@ function parseState(result) {
   return JSON.parse(String(result))
 }
 
+function formatError(error) {
+  const message = error.message || String(error)
+  const machineError = message.match(/(?:machine\.)?MachineError:\s*([^\r\n]*)/)
+  if (machineError) return machineError[1].trim()
+
+  if (message.includes('Traceback')) {
+    const finalLine = message.trim().split(/\r?\n/).pop()
+    const separator = finalLine.indexOf(':')
+    if (separator >= 0) return finalLine.slice(separator + 1).trim()
+  }
+  return message
+}
+
 self.onmessage = async ({ data }) => {
   try {
     if (data.action === 'initialize') {
@@ -50,7 +63,7 @@ self.onmessage = async ({ data }) => {
     self.postMessage({
       id: data.id,
       type: data.action === 'initialize' ? 'fatal' : 'error',
-      message: error.message || String(error),
+      message: formatError(error),
     })
   }
 }

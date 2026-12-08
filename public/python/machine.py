@@ -212,6 +212,11 @@ class Machine:
                         if processor["halted"]
                         else processor["program"][processor["pc"]].source
                     ),
+                    "nextLine": (
+                        None
+                        if processor["halted"]
+                        else processor["program"][processor["pc"]].line
+                    ),
                 }
                 for processor in self.processors
             ],

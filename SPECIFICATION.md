@@ -12,6 +12,8 @@ El proyecto sera independiente de RVCAT. Se toma como referencia su arquitectura
 ## Alcance del primer prototipo
 
 - Sistema estatico, desplegable en GitHub Pages y ejecutable en el navegador.
+- Configuracion visual de procesadores y memoria, sin exponer el JSON interno.
+- Editor de programa por procesador, con numeros de linea, resaltado de instrucciones, indicacion de la siguiente linea y errores vinculados al codigo.
 - Configuracion de varios procesadores, cada uno con su propio programa.
 - Memoria compartida inicializada con celdas y valores.
 - Registros privados por procesador.

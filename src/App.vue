@@ -1,33 +1,40 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ProgramEditor from './components/ProgramEditor.vue'
 
-const exampleConfig = {
-  memory: { counter: 0 },
-  processors: [
-    {
-      name: 'P0',
-      program: 'LOAD R0, counter\nADD R0, R0, 1\nSTORE counter, R0\nHALT',
-    },
-    {
-      name: 'P1',
-      program: 'LOAD R0, counter\nADD R0, R0, 2\nSTORE counter, R0\nHALT',
-    },
-  ],
-}
-
-const configText = ref(JSON.stringify(exampleConfig, null, 2))
+const exampleProgram = 'LOAD R0, counter\nADD R0, R0, 1\nSTORE counter, R0\nHALT'
+const memoryRows = ref([{ id: 0, address: 'counter', value: 0 }])
+const processorPrograms = ref([exampleProgram, 'LOAD R0, counter\nADD R0, R0, 2\nSTORE counter, R0\nHALT'])
+const selectedProcessorIndex = ref(0)
+const nextMemoryId = ref(1)
 const state = ref(null)
 const status = ref('Cargando Pyodide…')
-const errorMessage = ref('')
+const validationError = ref(null)
+const generalError = ref('')
+const hasUnappliedChanges = ref(false)
 const busy = ref(false)
+const engineReady = ref(false)
 const worker = ref(null)
 let nextRequestId = 0
+
 const finished = computed(() => state.value?.finished ?? false)
+const selectedProcessor = computed(
+  () => state.value?.processors[selectedProcessorIndex.value] ?? null,
+)
+const currentLine = computed(() => {
+  if (hasUnappliedChanges.value) return 0
+  return selectedProcessor.value?.nextLine ?? 0
+})
+const editorErrorLine = computed(() =>
+  validationError.value?.processorIndex === selectedProcessorIndex.value
+    ? validationError.value.line ?? 0
+    : 0,
+)
 
 function request(action, payload = {}) {
   return new Promise((resolve, reject) => {
     if (!worker.value) {
-      reject(new Error('El motor de simulacion no esta disponible.'))
+      reject(new Error('El motor de simulación no está disponible.'))
       return
     }
 
@@ -43,47 +50,126 @@ function request(action, payload = {}) {
   })
 }
 
+function buildConfig() {
+  const memory = {}
+  for (const row of memoryRows.value) {
+    const address = row.address.trim()
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(address)) {
+      throw new Error(`La dirección "${row.address}" no es válida. Usa letras, números y guion bajo.`)
+    }
+    if (Object.hasOwn(memory, address)) {
+      throw new Error(`La dirección "${address}" está repetida.`)
+    }
+    const value = Number(row.value)
+    if (row.value === '' || !Number.isSafeInteger(value)) {
+      throw new Error(`El valor de "${address}" debe ser un entero seguro.`)
+    }
+    memory[address] = value
+  }
+  return {
+    memory,
+    processors: processorPrograms.value.map((program, index) => ({
+      name: `P${index}`,
+      program,
+    })),
+  }
+}
+
+function showError(message) {
+  const match = message.match(/^P(\d+), linea (\d+):\s*(.*)$/i)
+  if (match) {
+    const processorIndex = Number(match[1])
+    selectedProcessorIndex.value = processorIndex
+    validationError.value = {
+      processorIndex,
+      line: Number(match[2]),
+      message: match[3],
+    }
+    generalError.value = ''
+    return
+  }
+  validationError.value = null
+  generalError.value = message
+}
+
 async function createMachine() {
-  errorMessage.value = ''
+  validationError.value = null
+  generalError.value = ''
   state.value = null
+  hasUnappliedChanges.value = false
   busy.value = true
-  status.value = 'Validando configuracion…'
+  status.value = 'Validando configuración…'
   try {
-    const config = JSON.parse(configText.value)
+    const config = buildConfig()
     const result = await request('create', { config })
     state.value = result.state
+    hasUnappliedChanges.value = false
     status.value = 'Sistema listo'
   } catch (error) {
-    errorMessage.value = error.message
-    status.value = 'No se pudo cargar la configuracion'
+    showError(error.message)
+    status.value = 'No se pudo cargar la configuración'
   } finally {
     busy.value = false
   }
 }
 
 async function step(processorIndex) {
-  errorMessage.value = ''
+  if (hasUnappliedChanges.value) return
+  selectedProcessorIndex.value = processorIndex
+  validationError.value = null
+  generalError.value = ''
   busy.value = true
   try {
     const result = await request('step', { processorIndex })
     state.value = result.state
     status.value = state.value.finished ? 'Todos los procesadores han terminado' : 'Paso ejecutado'
   } catch (error) {
-    errorMessage.value = error.message
+    showError(error.message)
   } finally {
     busy.value = false
   }
 }
 
+function addMemoryCell() {
+  const id = nextMemoryId.value++
+  memoryRows.value.push({ id, address: `cell_${id}`, value: 0 })
+}
+
+function addProcessor() {
+  if (processorPrograms.value.length >= 32) return
+  processorPrograms.value.push('HALT')
+  selectedProcessorIndex.value = processorPrograms.value.length - 1
+}
+
+function removeProcessor() {
+  if (processorPrograms.value.length <= 1) return
+  processorPrograms.value.pop()
+  selectedProcessorIndex.value = Math.min(
+    selectedProcessorIndex.value,
+    processorPrograms.value.length - 1,
+  )
+}
+
+watch(
+  [memoryRows, processorPrograms],
+  () => {
+    validationError.value = null
+    generalError.value = ''
+    if (state.value) hasUnappliedChanges.value = true
+  },
+  { deep: true },
+)
+
 onMounted(() => {
   worker.value = new Worker(`${import.meta.env.BASE_URL}worker.js`)
   worker.value.addEventListener('message', async (event) => {
     if (event.data.type === 'ready') {
+      engineReady.value = true
       status.value = 'Motor listo'
       await createMachine()
     } else if (event.data.type === 'fatal') {
       status.value = 'Error al iniciar el motor'
-      errorMessage.value = event.data.message
+      generalError.value = event.data.message
     }
   })
   worker.value.postMessage({ id: 0, action: 'initialize' })
@@ -99,88 +185,197 @@ onBeforeUnmount(() => worker.value?.terminate())
         <p class="eyebrow">Laboratorio de arquitectura de computadores</p>
         <h1>MPCAT <span>Memoria compartida</span></h1>
         <p class="intro">
-          Define un sistema, elige que procesador avanza y observa como cambia el estado compartido.
+          Configura procesadores y memoria, y ejecuta sus programas paso a paso.
         </p>
       </div>
       <div class="status" role="status">
-        <span class="status-dot" :class="{ ready: state && !busy }"></span>
+        <span class="status-dot" :class="{ ready: engineReady && !busy }"></span>
         {{ status }}
       </div>
     </header>
 
     <section class="layout">
-      <aside class="panel config-panel">
+      <aside class="panel config-panel" aria-label="Configuración del sistema">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">Entrada</p>
-            <h2>Configuracion del sistema</h2>
+            <p class="eyebrow">Sistema</p>
+            <h2>Configuración</h2>
           </div>
         </div>
-        <p class="help">
-          Edita el JSON para definir la memoria inicial y el programa de cada procesador.
-          Usa <code>LOAD</code>, <code>STORE</code>, <code>ADD</code>, <code>SUB</code> y <code>HALT</code>.
-        </p>
-        <label class="sr-only" for="machine-config">Configuracion en formato JSON</label>
-        <textarea id="machine-config" v-model="configText" spellcheck="false" :disabled="busy"></textarea>
-        <button class="primary-button" :disabled="busy" @click="createMachine">
-          {{ state ? 'Aplicar / reiniciar' : 'Cargar sistema' }}
+
+        <div class="config-section">
+          <div class="section-title">
+            <h3>Procesadores</h3>
+            <span class="count-badge">{{ processorPrograms.length }}</span>
+          </div>
+          <div class="count-controls">
+            <button
+              class="icon-button"
+              type="button"
+              aria-label="Quitar último procesador"
+              :disabled="processorPrograms.length <= 1 || busy"
+              @click="removeProcessor"
+            >−</button>
+            <span>{{ processorPrograms.length }} de 32</span>
+            <button
+              class="icon-button"
+              type="button"
+              aria-label="Añadir procesador"
+              :disabled="processorPrograms.length >= 32 || busy"
+              @click="addProcessor"
+            >+</button>
+          </div>
+        </div>
+
+        <div class="config-section memory-config">
+          <div class="section-title">
+            <h3>Memoria inicial</h3>
+            <button class="text-button" type="button" :disabled="busy" @click="addMemoryCell">
+              + Añadir celda
+            </button>
+          </div>
+          <div v-if="memoryRows.length" class="memory-form">
+            <div v-for="(row, index) in memoryRows" :key="row.id" class="memory-row">
+              <label class="sr-only" :for="`memory-address-${row.id}`">Dirección {{ index + 1 }}</label>
+              <input
+                :id="`memory-address-${row.id}`"
+                v-model="row.address"
+                type="text"
+                placeholder="nombre"
+                :disabled="busy"
+                aria-label="Dirección de memoria"
+              />
+              <label class="sr-only" :for="`memory-value-${row.id}`">Valor inicial {{ index + 1 }}</label>
+              <input
+                :id="`memory-value-${row.id}`"
+                v-model.number="row.value"
+                type="number"
+                step="1"
+                :disabled="busy"
+                aria-label="Valor inicial"
+              />
+              <button
+                class="remove-button"
+                type="button"
+                :aria-label="`Eliminar celda ${row.address || index + 1}`"
+                :disabled="busy"
+                @click="memoryRows.splice(index, 1)"
+              >×</button>
+            </div>
+          </div>
+          <p v-else class="muted small">No hay celdas compartidas inicializadas.</p>
+          <p class="field-hint">Direcciones con nombre; valores enteros.</p>
+        </div>
+
+        <button
+          class="primary-button"
+          :disabled="busy || !engineReady"
+          @click="createMachine"
+        >
+          {{ state ? 'Aplicar y reiniciar' : 'Crear sistema' }}
         </button>
-        <p v-if="errorMessage" class="error-message" role="alert">{{ errorMessage }}</p>
+        <p v-if="generalError" class="error-message" role="alert">{{ generalError }}</p>
       </aside>
 
-      <section class="workspace" aria-label="Estado de la simulacion">
-        <div class="panel memory-panel">
-          <div class="panel-heading">
+      <section class="workspace" aria-label="Programa y estado de la simulación">
+        <div class="panel editor-panel">
+          <div class="editor-heading">
             <div>
-              <p class="eyebrow">Estado global</p>
-              <h2>Memoria compartida</h2>
+              <p class="eyebrow">Programa</p>
+              <h2>Ensamblador de alto nivel</h2>
             </div>
-            <span v-if="state" class="step-count">{{ state.steps }} pasos</span>
+            <span v-if="selectedProcessor" class="processor-state" :class="{ halted: selectedProcessor.halted }">
+                {{ selectedProcessor.halted ? 'Finalizado' : `PC ${selectedProcessor.pc} · línea ${selectedProcessor.nextLine}` }}
+            </span>
           </div>
-          <div v-if="state && Object.keys(state.memory).length" class="memory-grid">
-            <div v-for="(value, address) in state.memory" :key="address" class="memory-cell">
-              <span>{{ address }}</span>
-              <strong>{{ value }}</strong>
+
+          <div class="processor-tabs" role="tablist" aria-label="Programa del procesador">
+            <button
+              v-for="(_, index) in processorPrograms"
+              :key="index"
+              class="processor-tab"
+              :class="{ selected: selectedProcessorIndex === index }"
+              type="button"
+              role="tab"
+              :aria-selected="selectedProcessorIndex === index"
+              @click="selectedProcessorIndex = index"
+            >P{{ index }}</button>
+          </div>
+
+          <ProgramEditor
+            v-model="processorPrograms[selectedProcessorIndex]"
+            :current-line="currentLine"
+            :error-line="editorErrorLine"
+            :disabled="busy"
+          />
+
+          <div class="editor-footer">
+            <div class="instruction-help">
+              <span><code>LOAD</code> / <code>STORE</code></span>
+              <span><code>ADD</code> / <code>SUB</code></span>
+              <span><code>HALT</code></span>
             </div>
+            <button
+              class="step-button"
+              :disabled="busy || !engineReady || !selectedProcessor || selectedProcessor.halted || finished || hasUnappliedChanges"
+              @click="step(selectedProcessorIndex)"
+            >
+              Ejecutar paso de P{{ selectedProcessorIndex }}
+            </button>
           </div>
-          <p v-else-if="state" class="muted">Memoria sin celdas inicializadas.</p>
-          <p v-else class="muted">Carga una configuracion para iniciar.</p>
+
+          <p v-if="hasUnappliedChanges" class="dirty-message" role="status">
+            Hay cambios sin aplicar. Aplica la configuración para reiniciar la simulación.
+          </p>
+          <p
+            v-if="validationError && (validationError.processorIndex === null || validationError.processorIndex === selectedProcessorIndex)"
+            class="error-message editor-error"
+            role="alert"
+          >
+            Línea {{ validationError.line }}: {{ validationError.message }}
+          </p>
         </div>
 
-        <div class="processors-grid">
-          <article v-for="(processor, index) in state?.processors ?? []" :key="processor.name" class="panel processor-panel">
-            <div class="processor-heading">
+        <div v-if="state" class="state-grid">
+          <div class="panel memory-panel">
+            <div class="panel-heading">
               <div>
-                <p class="eyebrow">Procesador {{ index }}</p>
-                <h2>{{ processor.name }}</h2>
+                <p class="eyebrow">Estado global</p>
+                <h2>Memoria compartida</h2>
               </div>
-              <span class="processor-state" :class="{ halted: processor.halted }">
-                {{ processor.halted ? 'Finalizado' : 'Activo' }}
+              <span class="step-count">{{ state.steps }} pasos</span>
+            </div>
+            <div v-if="Object.keys(state.memory).length" class="memory-grid">
+              <div v-for="(value, address) in state.memory" :key="address" class="memory-cell">
+                <span>{{ address }}</span>
+                <strong>{{ value }}</strong>
+              </div>
+            </div>
+            <p v-else class="muted">Memoria sin celdas inicializadas.</p>
+          </div>
+
+          <div class="panel registers-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Estado privado</p>
+                <h2>Registros de P{{ selectedProcessorIndex }}</h2>
+              </div>
+              <span v-if="selectedProcessor" class="processor-state" :class="{ halted: selectedProcessor.halted }">
+                {{ selectedProcessor.halted ? 'Finalizado' : 'Activo' }}
               </span>
             </div>
-            <div class="next-instruction">
-              <span>PC {{ processor.pc }}</span>
-              <code>{{ processor.nextInstruction || '—' }}</code>
-            </div>
-            <div class="registers">
-              <div v-for="(value, register) in processor.registers" :key="register" class="register-cell">
+            <div v-if="selectedProcessor" class="registers">
+              <div v-for="(value, register) in selectedProcessor.registers" :key="register" class="register-cell">
                 <span>{{ register }}</span>
                 <strong>{{ value }}</strong>
               </div>
             </div>
-            <button
-              class="step-button"
-              :disabled="busy || processor.halted || finished"
-              @click="step(index)"
-            >
-              Ejecutar siguiente instruccion
-            </button>
-          </article>
+          </div>
         </div>
 
         <div v-if="state" class="model-note">
-          <strong>Modelo simplificado:</strong> cada paso ejecuta una instruccion completa del procesador elegido.
-          Todos acceden directamente a la misma memoria; no se simulan caches ni ejecucion simultanea.
+          <strong>Modelo simplificado:</strong> cada paso ejecuta una instrucción completa del procesador elegido.
+          Todos acceden directamente a la misma memoria; no se simulan cachés ni ejecución simultánea.
         </div>
       </section>
     </section>

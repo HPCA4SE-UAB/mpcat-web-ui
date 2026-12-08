@@ -15,23 +15,13 @@ npm run build
 
 La aplicacion carga Pyodide desde su CDN en un Web Worker. Se necesita conexion a Internet para iniciar el motor y las fuentes tipograficas.
 
-## Formato de configuracion
+## Uso
 
-Edita el JSON del panel izquierdo:
+La configuracion se edita con controles visuales: añade o quita procesadores y celdas de memoria, y asigna un valor inicial a cada celda. El formato JSON se genera internamente y no se muestra en la interfaz.
 
-```json
-{
-  "memory": { "counter": 0 },
-  "processors": [
-    {
-      "name": "P0",
-      "program": "LOAD R0, counter\nADD R0, R0, 1\nSTORE counter, R0\nHALT"
-    }
-  ]
-}
-```
+El programa se edita en la pestaña del procesador correspondiente. El editor muestra numeros de linea, resalta las instrucciones y marca la proxima instruccion que se ejecutara. Los errores de programa se muestran en la linea afectada. Si se modifica el programa o la configuracion durante una simulacion, hay que aplicar y reiniciar antes de continuar.
 
-Las direcciones de memoria son nombres y deben inicializarse en `memory`. Los procesadores tienen ocho registros privados (`R0`-`R7`), inicializados a cero. Las instrucciones no distinguen mayusculas de minusculas; `;` inicia un comentario hasta el fin de linea.
+Las direcciones de memoria son nombres y se inicializan en el panel de configuracion. Los valores iniciales introducidos en la interfaz deben ser enteros seguros de JavaScript; durante la ejecucion, el nucleo Python admite enteros de precision arbitraria. Los procesadores tienen ocho registros privados (`R0`-`R7`), inicializados a cero. Las instrucciones no distinguen mayusculas de minusculas; `;` inicia un comentario hasta el fin de linea.
 
 | Instruccion | Forma | Efecto |
 | --- | --- | --- |
